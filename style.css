@@ -1,0 +1,68 @@
+/* style.css */
+/* ... (kode CSS sebelumnya) ... */
+
+/* Mod Menu Toggle Button */
+.mod-toggle-button {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    width: 80px;
+    height: 40px;
+    background-color: rgba(0, 123, 255, 0.7); /* Blue */
+    border-radius: 5px;
+    font-size: 0.9em;
+    z-index: 102; /* Di atas overlay lain */
+    display: none; /* Sembunyikan secara default, muncul saat game dimulai */
+}
+
+.mod-toggle-button:hover {
+    background-color: rgba(0, 123, 255, 0.9);
+}
+
+/* Mod Menu Overlay */
+.mod-menu {
+    background-color: rgba(0, 0, 0, 0.85);
+    z-index: 103; /* Di atas tombol toggle */
+    padding: 20px;
+    border-radius: 10px;
+    width: 300px;
+    max-width: 90%;
+    box-shadow: 0 0 20px rgba(0, 255, 255, 0.5);
+    justify-content: flex-start; /* Posisikan item dari atas */
+    align-items: flex-start; /* Posisikan item dari kiri */
+}
+
+.mod-menu h2 {
+    color: #00FFFF; /* Cyan */
+    margin-bottom: 25px;
+    width: 100%;
+    text-align: center;
+}
+
+.mod-menu label {
+    display: flex; /* Untuk mensejajarkan checkbox dan teks */
+    align-items: center;
+    margin-bottom: 15px;
+    font-size: 1.1em;
+    width: 100%;
+}
+
+.mod-menu input[type="checkbox"] {
+    margin-right: 10px;
+    width: 20px;
+    height: 20px;
+    accent-color: #00FFFF; /* Warna checkbox */
+}
+
+.mod-menu button {
+    margin-top: 20px;
+    width: 100%;
+    background-color: #00FFFF; /* Cyan */
+    color: #000;
+}
+
+.mod-menu button:hover {
+    background-color: #00E0E0;
+}
+
+/* ... (sisa CSS Anda) ... */
