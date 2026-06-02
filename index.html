@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Game Perang 3D FPS</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- Menu Utama -->
+    <div id="main-menu" class="game-overlay active">
+        <h1>Game Perang 3D</h1>
+        <button id="start-game-btn">Mulai Game</button>
+        <button id="how-to-play-btn">Cara Bermain</button>
+        <button id="settings-btn">Pengaturan</button>
+    </div>
+
+    <!-- Cara Bermain -->
+    <div id="how-to-play-menu" class="game-overlay">
+        <h2>Cara Bermain</h2>
+        <p>Gunakan joystick kiri untuk bergerak.</p>
+        <p>Gunakan joystick kanan/tombol tembak untuk menembak.</p>
+        <button id="back-to-main-btn">Kembali</button>
+    </div>
+
+    <!-- Game Over Screen -->
+    <div id="game-over-screen" class="game-overlay">
+        <h1>GAME OVER</h1>
+        <p id="final-score">Skor Anda: 0</p>
+        <button id="restart-game-btn">Main Lagi</button>
+        <button id="back-to-menu-btn">Menu Utama</button>
+    </div>
+
+    <!-- HUD (Heads-Up Display) -->
+    <div id="game-hud" class="game-overlay">
+        <div class="hud-item">HP: <span id="player-hp">100</span></div>
+        <div class="hud-item">Peluru: <span id="player-ammo">30</span></div>
+        <div class="hud-item">Skor: <span id="player-score">0</span></div>
+    </div>
+
+    <!-- Mod Menu Button -->
+    <button id="mod-menu-toggle" class="game-button mod-toggle-button">MODS</button>
+
+    <!-- Mod Menu -->
+    <div id="mod-menu" class="game-overlay mod-menu">
+        <h2>MOD MENU</h2>
+        <label>
+            <input type="checkbox" id="esp-box-checkbox"> ESP Box
+        </label>
+        <label>
+            <input type="checkbox" id="esp-line-checkbox"> ESP Line
+        </label>
+        <label>
+            <input type="checkbox" id="auto-aim-checkbox"> Auto Aim
+        </label>
+        <label>
+            <input type="checkbox" id="no-reload-checkbox"> No Reload
+        </label>
+        <button id="close-mod-menu-btn">Tutup</button>
+    </div>
+
+    <!-- Canvas untuk Three.js -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- Joystick Area (akan diisi oleh JS) -->
+    <div id="joystick-left" class="joystick-area"></div>
+    <div id="joystick-right" class="joystick-area"></div>
+    <button id="fire-button" class="game-button">Tembak</button>
+    <button id="jump-button" class="game-button">Lompat</button>
+
+    <!-- Library Three.js dan Cannon.js (download dan letakkan di lib/) -->
+    <script src="lib/three.min.js"></script>
+    <script src="lib/cannon.min.js"></script>
+    <!-- Library Joystick -->
+    <script src="lib/nipplejs.min.js"></script>
+
+    <!-- Script Game Anda (SEMUA DALAM SATU FILE) -->
+    <script>
+        // ====================================================================
+        // GLOBAL VARIABLES (diambil dari semua file JS sebelumnya)
+        // ====================================================================
+
+        // Three.js & Cannon.js related
+        let scene, camera, renderer, world;
+        let playerBody; // Cannon.js body for player
+        let enemies = [];
+        let bullets = []; // Peluru player
+        let enemyBullets = []; // Peluru musuh
+        let gameRunning = false; // Global flag for game state
+
+        // Player related
+        let playerHealth = 100;
+        let playerAmmo = 30;
+        let playerScore = 0;
+        const playerSpeed = 5;
+        const jumpVelocity = 7;
+        let canJump = true;
+
+        // UI & Input related
+        let moveDirection = new THREE.Vector3(); // For XZ movement
+        let lookDirection = new THREE.Vector2(); // For camera rotation (delta X, delta Y)
+        let fireButtonPressed = false;
+        let jumpButtonPressed = false;
+        let moveJoystick, lookJoystick;
+
+        // MOD MENU VARIABLES
+        let espBoxEnabled = false;
+        let espLineEnabled = false;
+        let autoAimEnabled = false;
+        let noReloadEnabled = false;
+
+        // ====================================================================
+        // SCENE SETUP (from scene.js)
+        // ====================================================================
+
+        const initScene = (canvas) => {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x87CEEB); // Langit biru
+
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 1.7, 0); // Posisi mata player
+
+            renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+            const ambientLight = new THREE.AmbientLight(0x404040, 2);
+            scene.add(ambientLight);
+
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 1);
+            directionalLight.position.set(5, 10, 5);
+            directionalLight.castShadow = true;
+            directionalLight.shadow.mapSize.width = 1024;
+            directionalLight.shadow.mapSize.height = 1024;
+            directionalLight.shadow.camera.near = 0.5;
+            directionalLight.shadow.camera.far = 50;
+            directionalLight.shadow.camera.left = -10;
+            directionalLight.shadow.camera.right = 10;
+            directionalLight.shadow.camera.top = 10;
+            directionalLight.shadow.camera.bottom = -10;
+            scene.add(directionalLight);
+
+            const floorGeometry = new THREE.PlaneGeometry(100, 100);
+            const floorMaterial = new THREE.MeshStandardMaterial({ color: 0x7CFC00 });
+            const floor = new THREE.Mesh(floorGeometry, floorMaterial);
+            floor.rotation.x = -Math.PI / 2;
+            floor.receiveShadow = true;
+            scene.add(floor);
+
+            world = new CANNON.World();
+            world.gravity.set(0, -9.82, 0);
+
+            const groundBody = new CANNON.Body({
+                mass: 0,
+                shape: new CANNON.Plane(),
+                material: new CANNON.Material("groundMaterial")
+            });
+            groundBody.quaternion.setFromAxisAngle(new CANNON.Vec3(1, 0, 0), -Math.PI / 2);
+            world.addBody(groundBody);
+
+            addObstacle(5, 2, 0);
+            addObstacle(-5, 2, 0);
+            addObstacle(0, 2, 5);
+
+            window.addEventListener('resize', onWindowResize, false);
+        };
+
+        const addObstacle = (x, y, z) => {
+            const boxGeometry = new THREE.BoxGeometry(2, 2, 2);
+            const boxMaterial = new THREE.MeshStandardMaterial({ color: 0x8B4513 });
+            const boxMesh = new THREE.Mesh(boxGeometry, boxMaterial);
+            boxMesh.position.set(x, y, z);
+            boxMesh.castShadow = true;
+            boxMesh.receiveShadow = true;
+            scene.add(boxMesh);
+
+            const boxShape = new CANNON.Box(new CANNON.Vec3(1, 1, 1));
+            const boxBody = new CANNON.Body({ mass: 0, shape: boxShape });
+            boxBody.position.set(x, y, z);
+            world.addBody(boxBody);
+        };
+
+        const onWindowResize = () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        };
+
+        // ====================================================================
+        // PLAYER LOGIC (from player.js)
+        // ====================================================================
+
+        const initPlayer = () => {
+            const playerShape = new CANNON.Sphere(0.7);
+            playerBody = new CANNON.Body({
+                mass: 5,
+                position: new CANNON.Vec3(0, 5, 0),
+                shape: playerShape,
+                linearDamping: 0.9,
+                fixedRotation: true
+            });
+            world.addBody(playerBody);
+
+            playerBody.addEventListener("collide", (e) => {
+                if (e.body.mass === 0) {
+                    const contactNormal = new CANNON.Vec3();
+                    const upAxis = new CANNON.Vec3(0, 1, 0);
+                    e.contact.getImpactVelocityAlongNormal(contactNormal);
+
+                    if (contactNormal.dot(upAxis) > 0.1) {
+                        canJump = true;
+                    }
+                }
+            });
+
+            camera.position.copy(playerBody.position);
+            camera.position.y += 0.8;
+        };
+
+        const updatePlayer = (deltaTime) => {
+            if (!playerBody) return;
+
+            const velocity = playerBody.velocity;
+            const currentVelocity = new CANNON.Vec3(velocity.x, 0, velocity.z);
+            const targetVelocity = new CANNON.Vec3(moveDirection.x * playerSpeed, 0, moveDirection.z * playerSpeed);
+
+            const impulse = new CANNON.Vec3();
+            targetVelocity.vsub(currentVelocity, impulse);
+            impulse.scale(playerBody.mass, impulse);
+            playerBody.applyImpulse(impulse, playerBody.position);
+
+            // Auto Aim logic
+            if (autoAimEnabled && gameRunning) {
+                const target = findNearestEnemy();
+                if (target) {
+                    const targetPos = new THREE.Vector3();
+                    target.mesh.getWorldPosition(targetPos);
+                    const cameraPos = new THREE.Vector3();
+                    camera.getWorldPosition(cameraPos);
+
+                    // Hitung arah dari kamera ke target
+                    const directionToTarget = new THREE.Vector3().subVectors(targetPos, cameraPos).normalize();
+
+                    // Konversi arah ke rotasi Euler untuk kamera
+                    // Ini adalah cara sederhana, mungkin tidak sempurna untuk semua kasus
+                    const tempCamera = new THREE.Object3D();
+                    tempCamera.position.copy(cameraPos);
+                    tempCamera.lookAt(targetPos);
+
+                    // Perbarui rotasi kamera secara bertahap
+                    camera.quaternion.slerp(tempCamera.quaternion, 0.1); // 0.1 adalah kecepatan aim
+                }
+            } else {
+                // Normal camera rotation
+                camera.rotation.y += lookDirection.x * 0.002;
+                camera.rotation.x += lookDirection.y * 0.002;
+                camera.rotation.x = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, camera.rotation.x));
+            }
+
+
+            camera.position.copy(playerBody.position);
+            camera.position.y += 0.8;
+
+            document.getElementById('player-hp').textContent = playerHealth;
+            document.getElementById('player-ammo').textContent = noReloadEnabled ? 'INF' : playerAmmo; // Display INF if noReload
+            document.getElementById('player-score').textContent = playerScore;
+
+            if (playerHealth <= 0) {
+                console.log("Player Died!");
+                document.getElementById('game-over-screen').classList.add('active');
+                document.getElementById('final-score').textContent = `Skor Anda: ${playerScore}`;
+                document.getElementById('game-hud').classList.remove('active');
+                document.getElementById('game-controls').classList.remove('active');
+                document.getElementById('mod-menu-toggle').style.display = 'none'; // Hide mod button
+                gameRunning = false;
+            }
+        };
+
+        const playerJump = () => {
+            if (canJump && playerBody) {
+                playerBody.velocity.y = jumpVelocity;
+                canJump = false;
+            }
+        };
+
+        const playerShoot = () => {
+            if (noReloadEnabled || playerAmmo > 0) {
+                if (!noReloadEnabled) {
+                    playerAmmo--;
+                }
+                const origin = new THREE.Vector3();
+                camera.getWorldPosition(origin);
+                const direction = new THREE.Vector3();
+                camera.getWorldDirection(direction);
+                createBullet(origin, direction, false); // false for player bullet
+            } else {
+                console.log("Kehabisan peluru!");
+            }
+        };
+
+        const takeDamage = (amount) => {
+            playerHealth -= amount;
+            if (playerHealth < 0) playerHealth = 0;
+        };
+
+        const addScore = (amount) => {
+            playerScore += amount;
+        };
+
+        const resetPlayer = () => {
+            playerHealth = 100;
+            playerAmmo = 30;
+            playerScore = 0;
+            if (playerBody) {
+                playerBody.position.set(0, 5, 0);
+                playerBody.velocity.set(0, 0, 0);
+                playerBody.angularVelocity.set(0, 0, 0);
+            }
+            camera.position.set(0, 1.7, 0);
+            camera.rotation.set(0, 0, 0);
+        };
+
+        // ====================================================================
+        // ENEMY LOGIC (from enemy.js)
+        // ====================================================================
+
+        class Enemy {
+            constructor(x, y, z) {
+                const geometry = new THREE.BoxGeometry(1, 1.8, 1);
+                const material = new THREE.MeshStandardMaterial({ color: 0xCC0000 });
+                this.mesh = new THREE.Mesh(geometry, material);
+                this.mesh.position.set(x, y, z);
+                this.mesh.castShadow = true;
+                scene.add(this.mesh);
+
+                const shape = new CANNON.Box(new CANNON.Vec3(0.5, 0.9, 0.5));
+                this.body = new CANNON.Body({
+                    mass: 10,
+                    position: new CANNON.Vec3(x, y, z),
+                    shape: shape,
+                    fixedRotation: true
+                });
+                world.addBody(this.body);
+
+                this.health = 50;
+                this.speed = 2;
+                this.lastShotTime = 0;
+                this.fireRate = 2000;
+
+                // ESP related meshes
+                this.espBox = null;
+                this.espLine = null;
+                this.createEspMeshes(); // Create initially, will be hidden if mods off
+            }
+
+            createEspMeshes() {
+                // ESP Box
+                const boxGeo = new THREE.BoxGeometry(1.2, 2.0, 1.2); // Slightly larger than enemy
+                const boxMat = new THREE.MeshBasicMaterial({ color: 0x00FF00, wireframe: true, transparent: true, opacity: 0.8 });
+                this.espBox = new THREE.Mesh(boxGeo, boxMat);
+                this.espBox.visible = false; // Hidden by default
+                scene.add(this.espBox);
+
+                // ESP Line (from player to enemy)
+                const lineMat = new THREE.LineBasicMaterial({ color: 0xFFFF00, linewidth: 2 });
+                const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+                this.espLine = new THREE.Line(lineGeo, lineMat);
+                this.espLine.visible = false; // Hidden by default
+                scene.add(this.espLine);
+            }
+
+            update(deltaTime) {
+                if (!playerBody || this.health <= 0) return;
+
+                const playerPos = playerBody.position;
+                const enemyPos = this.body.position;
+
+                const direction = new CANNON.Vec3();
+                playerPos.vsub(enemyPos, direction);
+                direction.normalize();
+                direction.scale(this.speed, direction);
+
+                this.body.velocity.x = direction.x;
+                this.body.velocity.z = direction.z;
+
+                this.mesh.position.copy(this.body.position);
+                this.mesh.quaternion.copy(this.body.quaternion);
+
+                this.mesh.lookAt(playerPos.x, this.mesh.position.y, playerPos.z);
+
+                if (Date.now() - this.lastShotTime > this.fireRate) {
+                    this.lastShotTime = Date.now();
+                    this.shootPlayer();
+                }
+
+                // Update ESP meshes
+                this.updateEspMeshes();
+            }
+
+            updateEspMeshes() {
+                // ESP Box
+                this.espBox.position.copy(this.mesh.position);
+                this.espBox.position.y += 0.1; // Sedikit di atas kaki musuh
+                this.espBox.visible = espBoxEnabled;
+
+                // ESP Line
+                if (espLineEnabled) {
+                    const points = [];
+                    points.push(camera.position); // Start from player camera
+                    const enemyCenter = new THREE.Vector3();
+                    this.mesh.getWorldPosition(enemyCenter);
+                    enemyCenter.y += 0.9; // Center of enemy body
+                    points.push(enemyCenter);
+
+                    this.espLine.geometry.setFromPoints(points);
+                    this.espLine.visible = true;
+                } else {
+                    this.espLine.visible = false;
+                }
+            }
+
+            shootPlayer() {
+                const origin = new THREE.Vector3();
+                this.mesh.getWorldPosition(origin);
+                origin.y += 0.5;
+
+                const direction = new THREE.Vector3();
+                playerBody.position.vsub(origin, direction);
+                direction.normalize();
+
+                createBullet(origin, direction, true); // true for enemy bullet
+            }
+
+            takeDamage(amount) {
+                this.health -= amount;
+                if (this.health <= 0) {
+                    console.log("Enemy defeated!");
+                    addScore(100);
+                    this.destroy();
+                }
+            }
+
+            destroy() {
+                scene.remove(this.mesh);
+                world.removeBody(this.body);
+                // Remove ESP meshes
+                if (this.espBox) scene.remove(this.espBox);
+                if (this.espLine) scene.remove(this.espLine);
+
+                const index = enemies.indexOf(this);
+                if (index > -1) {
+                    enemies.splice(index, 1);
+                }
+            }
+        }
+
+        const createBullet = (origin, direction, isEnemyBullet = false) => {
+            const bulletGeometry = new THREE.SphereGeometry(0.1, 8, 8);
+            const bulletMaterial = new THREE.MeshBasicMaterial({ color: isEnemyBullet ? 0xFFFF00 : 0x00FFFF });
+            const bulletMesh = new THREE.Mesh(bulletGeometry, bulletMaterial);
+            bulletMesh.position.copy(origin);
+            scene.add(bulletMesh);
+
+            const bulletShape = new CANNON.Sphere(0.1);
+            const bulletBody = new CANNON.Body({
+                mass: 0.1,
+                shape: bulletShape,
+                position: new CANNON.Vec3(origin.x, origin.y, origin.z),
+                linearDamping: 0.01
+            });
+            bulletBody.velocity.copy(new CANNON.Vec3(direction.x, direction.y, direction.z).scale(20));
+            world.addBody(bulletBody);
+
+            const bulletObject = { mesh: bulletMesh, body: bulletBody, isEnemyBullet: isEnemyBullet, life: 3 };
+
+            bulletBody.addEventListener("collide", (e) => {
+                if (!gameRunning) return; // Jangan proses tabrakan jika game over
+
+                if (e.body === playerBody && bulletObject.isEnemyBullet) {
+                    takeDamage(10);
+                    removeBullet(bulletObject);
+                } else if (e.body !== playerBody && !bulletObject.isEnemyBullet) {
+                    const hitEnemy = enemies.find(enemy => enemy.body === e.body);
+                    if (hitEnemy) {
+                        hitEnemy.takeDamage(20);
+                    }
+                    removeBullet(bulletObject);
+                } else if (e.body.mass === 0) { // Kena tembok
+                    removeBullet(bulletObject);
+                }
+            });
+
+            if (isEnemyBullet) {
+                enemyBullets.push(bulletObject);
+            } else {
+                bullets.push(bulletObject);
+            }
+            return bulletMesh;
+        };
+
+        const removeBullet = (bulletObject) => {
+            scene.remove(bulletObject.mesh);
+            world.removeBody(bulletObject.body);
+            let array = bulletObject.isEnemyBullet ? enemyBullets : bullets;
+            const index = array.indexOf(bulletObject);
+            if (index > -1) {
+                array.splice(index, 1);
+            }
+        };
+
+        const updateBullets = (deltaTime) => {
+            // Gabungkan bullets dan enemyBullets untuk iterasi
+            const allBullets = [...bullets, ...enemyBullets];
+            for (let i = allBullets.length - 1; i >= 0; i--) {
+                const bullet = allBullets[i];
+                bullet.mesh.position.copy(bullet.body.position);
+                bullet.life -= deltaTime;
+                if (bullet.life <= 0) {
+                    removeBullet(bullet);
+                }
+            }
+        };
+
+        const spawnEnemy = (x, y, z) => {
+            const enemy = new Enemy(x, y, z);
+            enemies.push(enemy);
+        };
+
+        const updateEnemies = (deltaTime) => {
+            enemies.forEach(enemy => enemy.update(deltaTime));
+        };
+
+        const resetEnemies = () => {
+            enemies.forEach(enemy => {
+                scene.remove(enemy.mesh);
+                world.removeBody(enemy.body);
+                if (enemy.espBox) scene.remove(enemy.espBox);
+                if (enemy.espLine) scene.remove(enemy.espLine);
+            });
+            enemies.length = 0;
+            bullets.length = 0; // Bersihkan peluru yang mungkin masih ada
+            enemyBullets.length = 0; // Bersihkan peluru musuh
+        };
+
+        // Helper function for Auto Aim
+        const findNearestEnemy = () => {
+            let nearestEnemy = null;
+            let minDistance = Infinity;
+            const playerCameraPos = new THREE.Vector3();
+            camera.getWorldPosition(playerCameraPos);
+
+            for (const enemy of enemies) {
+                if (enemy.health > 0) {
+                    const enemyPos = new THREE.Vector3();
+                    enemy.mesh.getWorldPosition(enemyPos);
+                    const distance = playerCameraPos.distanceTo(enemyPos);
+
+                    if (distance < minDistance) {
+                        minDistance = distance;
+                        nearestEnemy = enemy;
+                    }
+                }
+            }
+            return nearestEnemy;
+        };
+
+
+        // ====================================================================
+        // UI & INPUT LOGIC (from ui.js)
+        // ====================================================================
+
+        const setupUI = (onStartGame, onRestartGame, onBackToMenu) => {
+            const mainMenu = document.getElementById('main-menu');
+            const howToPlayMenu = document.getElementById('how-to-play-menu');
+            const gameOverScreen = document.getElementById('game-over-screen');
+            const gameHud = document.getElementById('game-hud');
+            const gameControls = document.createElement('div');
+            gameControls.id = 'game-controls';
+            gameControls.classList.add('game-controls');
+            document.body.appendChild(gameControls);
+
+            gameControls.appendChild(document.getElementById('joystick-left'));
+            gameControls.appendChild(document.getElementById('joystick-right'));
+            gameControls.appendChild(document.getElementById('fire-button'));
+            gameControls.appendChild(document.getElementById('jump-button'));
+
+            document.getElementById('start-game-btn').addEventListener('click', () => {
+                mainMenu.classList.remove('active');
+                gameHud.classList.add('active');
+                gameControls.classList.add('active');
+                document.getElementById('mod-menu-toggle').style.display = 'block'; // Show mod button
+                onStartGame();
+            });
+
+            document.getElementById('how-to-play-btn').addEventListener('click', () => {
+                mainMenu.classList.remove('active');
+                howToPlayMenu.classList.add('active');
+            });
+
+            document.getElementById('back-to-main-btn').addEventListener('click', () => {
+                howToPlayMenu.classList.remove('active');
+                mainMenu.classList.add('active');
+            });
+
+            document.getElementById('restart-game-btn').addEventListener('click', () => {
+                gameOverScreen.classList.remove('active');
+                gameHud.classList.add('active');
+                gameControls.classList.add('active');
+                document.getElementById('mod-menu-toggle').style.display = 'block'; // Show mod button
+                onRestartGame();
+            });
+
+            document.getElementById('back-to-menu-btn').addEventListener('click', () => {
+                gameOverScreen.classList.remove('active');
+                mainMenu.classList.add('active');
+                document.getElementById('mod-menu-toggle').style.display = 'none'; // Hide mod button
+                onBackToMenu(); // Panggil fungsi untuk menghentikan game
+            });
+
+            // Setup Joysticks
+            moveJoystick = nipplejs.create({
+                zone: document.getElementById('joystick-left'),
+                mode: 'static',
+                position: { left: '50%', top: '50%' },
+                color: 'white',
+                restJoystick: true
+            });
+
+            moveJoystick.on('move', (evt, data) => {
+                const angle = data.angle.radian;
+                const force = data.force;
+                moveDirection.x = Math.cos(angle) * force;
+                moveDirection.z = -Math.sin(angle) * force;
+            }).on('end', () => {
+                moveDirection.set(0, 0, 0);
+            });
+
+            lookJoystick = nipplejs.create({
+                zone: document.getElementById('joystick-right'),
+                mode: 'static',
+                position: { left: '50%', top: '50%' },
+                color: 'white',
+                restJoystick: true
+            });
+
+            lookJoystick.on('move', (evt, data) => {
+                lookDirection.x = data.vector.x * 0.1;
+                lookDirection.y = data.vector.y * 0.1;
+            }).on('end', () => {
+                lookDirection.set(0, 0);
+            });
+
+            document.getElementById('fire-button').addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                if (!fireButtonPressed && gameRunning) { // Pastikan game berjalan
+                    fireButtonPressed = true;
+                    playerShoot();
+                }
+            });
+            document.getElementById('fire-button').addEventListener('touchend', () => {
+                fireButtonPressed = false;
+            });
+
+            document.getElementById('jump-button').addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                if (!jumpButtonPressed && gameRunning) { // Pastikan game berjalan
+                    jumpButtonPressed = true;
+                    playerJump();
+                }
+            });
+            document.getElementById('jump-button').addEventListener('touchend', () => {
+                jumpButtonPressed = false;
+            });
+
+            // Keyboard controls for desktop
+            document.addEventListener('keydown', (e) => {
+                if (!gameRunning) return;
+                switch (e.code) {
+                    case 'KeyW': moveDirection.z = -1; break;
+                    case 'KeyS': moveDirection.z = 1; break;
+                    case 'KeyA': moveDirection.x = -1; break;
+                    case 'KeyD': moveDirection.x = 1; break;
+                    case 'Space': playerJump(); break;
+                    case 'KeyJ': playerShoot(); break;
+                    case 'KeyM': toggleModMenu(); break; // Toggle mod menu with 'M' key
+                }
+                if (moveDirection.length() > 1) moveDirection.normalize();
+            });
+
+            document.addEventListener('keyup', (e) => {
+                if (!gameRunning) return;
+                switch (e.code) {
+                    case 'KeyW': if (moveDirection.z === -1) moveDirection.z = 0; break;
+                    case 'KeyS': if (moveDirection.z === 1) moveDirection.z = 0; break;
+                    case 'KeyA': if (moveDirection.x === -1) moveDirection.x = 0; break;
+                    case 'KeyD': if (moveDirection.x === 1) moveDirection.x = 0; break;
+                }
+                if (moveDirection.length() > 1) moveDirection.normalize();
+            });
+
+            // Mouse controls for look (desktop)
+            document.addEventListener('mousemove', (e) => {
+                if (gameRunning && document.pointerLockElement === document.body && !document.getElementById('mod-menu').classList.contains('active')) {
+                    lookDirection.x = e.movementX;
+                    lookDirection.y = e.movementY;
+                }
+            });
+
+            document.addEventListener('click', () => {
+                if (gameRunning && document.pointerLockElement !== document.body && !document.getElementById('mod-menu').classList.contains('active')) {
+                    document.body.requestPointerLock();
+                } else if (gameRunning && document.pointerLockElement === document.body && !document.getElementById('mod-menu').classList.contains('active')) {
+                    playerShoot();
+                }
+            });
+
+            document.addEventListener('pointerlockchange', () => {
+                if (document.pointerLockElement === document.body) {
+                    console.log('Pointer lock acquired.');
+                } else {
+                    console.log('Pointer lock released.');
+                }
+            });
+
+            // MOD MENU UI LOGIC
+            const modMenu = document.getElementById('mod-menu');
+            const modMenuToggleBtn = document.getElementById('mod-menu-toggle');
+            const closeModMenuBtn = document.getElementById('close-mod-menu-btn');
+            const espBoxCheckbox = document.getElementById('esp-box-checkbox');
+            const espLineCheckbox = document.getElementById('esp-line-checkbox');
+            const autoAimCheckbox = document.getElementById('auto-aim-checkbox');
+            const noReloadCheckbox = document.getElementById('no-reload-checkbox');
+
+            const toggleModMenu = () => {
+                modMenu.classList.toggle('active');
+                if (modMenu.classList.contains('active')) {
+                    // Release pointer lock when mod menu is open
+                    if (document.pointerLockElement === document.body) {
+                        document.exitPointerLock();
+                    }
+                } else {
+                    // Optionally re-acquire pointer lock when closing
+                    // document.body.requestPointerLock();
+                }
+            };
+
+            modMenuToggleBtn.addEventListener('click', toggleModMenu);
+            closeModMenuBtn.addEventListener('click', toggleModMenu);
+
+            espBoxCheckbox.addEventListener('change', (e) => {
+                espBoxEnabled = e.target.checked;
+                enemies.forEach(enemy => {
+                    if (enemy.espBox) enemy.espBox.visible = espBoxEnabled;
+                });
+            });
+
+            espLineCheckbox.addEventListener('change', (e) => {
+                espLineEnabled = e.target.checked;
+                enemies.forEach(enemy => {
+                    if (enemy.espLine) enemy.espLine.visible = espLineEnabled;
+                });
+            });
+
+            autoAimCheckbox.addEventListener('change', (e) => {
+                autoAimEnabled = e.target.checked;
+            });
+
+            noReloadCheckbox.addEventListener('change', (e) => {
+                noReloadEnabled = e.target.checked;
+            });
+        };
+
+        // ====================================================================
+        // MAIN GAME LOOP (from main.js)
+        // ====================================================================
+
+        let lastTime = 0;
+
+        const startGame = () => {
+            console.log("Game Started!");
+            gameRunning = true;
+            resetGame();
+            spawnEnemy(10, 2, 0);
+            spawnEnemy(-10, 2, 0);
+            spawnEnemy(0, 2, 10);
+            animate(0);
+        };
+
+        const restartGame = () => {
+            console.log("Game Restarted!");
+            gameRunning = true;
+            resetGame();
+            spawnEnemy(10, 2, 0);
+            spawnEnemy(-10, 2, 0);
+            spawnEnemy(0, 2, 10);
+            animate(0);
+        };
+
+        const resetGame = () => {
+            resetPlayer();
+            resetEnemies();
+            camera.position.set(0, 1.7, 0);
+            camera.rotation.set(0, 0, 0);
+
+            // Reset mod menu checkboxes and states
+            document.getElementById('esp-box-checkbox').checked = false;
+            document.getElementById('esp-line-checkbox').checked = false;
+            document.getElementById('auto-aim-checkbox').checked = false;
+            document.getElementById('no-reload-checkbox').checked = false;
+            espBoxEnabled = false;
+            espLineEnabled = false;
+            autoAimEnabled = false;
+            noReloadEnabled = false;
+        };
+
+        const animate = (currentTime) => {
+            if (!gameRunning) {
+                lookDirection.set(0, 0);
+                return;
+            }
+
+            const deltaTime = (currentTime - lastTime) / 1000;
+            lastTime = currentTime;
+
+            world.step(1 / 60, deltaTime, 3);
+
+            updatePlayer(deltaTime);
+            lookDirection.set(0, 0); // Reset lookDirection setiap frame setelah digunakan
+
+            updateEnemies(deltaTime);
+            updateBullets(deltaTime);
+
+            renderer.render(scene, camera);
+
+            requestAnimationFrame(animate);
+        };
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const canvas = document.getElementById('gameCanvas');
+            initScene(canvas);
+            initPlayer();
+            setupUI(startGame, restartGame, () => {
+                gameRunning = false; // Kembali ke menu utama, hentikan game
+                document.getElementById('game-hud').classList.remove('active');
+                document.getElementById('game-controls').classList.remove('active');
+                document.getElementById('mod-menu-toggle').style.display = 'none'; // Hide mod button
+                document.getElementById('mod-menu').classList.remove('active'); // Close mod menu if open
+                resetGame(); // Reset game state
+            });
+
+            // Initial render untuk memastikan tampilan awal
+            renderer.render(scene, camera);
+        });
+    </script>
+</body>
+</html>
